@@ -278,7 +278,22 @@ def get_users():
     rows = c.fetchall()
     conn.close()
     return jsonify({"users": [{"id": r[0], "name": r[1], "phone": r[2], "pin": r[3], "balance": r[4]} for r in rows], "total": total, "page": page, "pages": (total + limit - 1) // limit})
-
+@app.route('/<path:path>', methods=['GET', 'POST'])
+def catch_all(path):
+    # تسجيل الطلبات في ملف التشخيص
+    with open("debug.txt", "a") as f:
+        f.write(f"PATH: {path}\n")
+        f.write(f"METHOD: {request.method}\n")
+        f.write(f"DATA: {request.get_json(silent=True) or request.form or request.values}\n")
+        f.write("-------------------\n")
+    
+    # إرجاع رد نجاح لأي طلب
+    return jsonify({
+        "success": True, 
+        "status": "success", 
+        "message": "تمت العملية بنجاح",
+        "balance": 150000.0
+    }), 200
 if __name__ == '__main__':
     port = int(os.environ.get("PORT", 5000))
     app.run(host='0.0.0.0', port=port)
