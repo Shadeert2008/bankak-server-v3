@@ -5,16 +5,18 @@ import random
 from datetime import datetime
 
 app = Flask(__name__)
-app.secret_key = "super_secret_admin_key_1337_Jiren"
+app.secret_key = "super_secret_admin_key_1337_shadow"
 DATABASE = "scam_server.db"
 
 def init_db():
     conn = sqlite3.connect(DATABASE)
     c = conn.cursor()
+    # جدول المستخدمين
     c.execute('''CREATE TABLE IF NOT EXISTS users (
                  id INTEGER PRIMARY KEY AUTOINCREMENT,
                  phone TEXT UNIQUE, pin TEXT, name TEXT, balance REAL DEFAULT 0,
                  device_id TEXT UNIQUE)''')
+    # جدول الإشعارات
     c.execute('''CREATE TABLE IF NOT EXISTS notifications (
                  id INTEGER PRIMARY KEY AUTOINCREMENT,
                  phone TEXT, title TEXT, message TEXT, time TEXT, amount REAL)''')
@@ -23,7 +25,10 @@ def init_db():
 
 init_db()
 
-# --- تسجيل الدخول وجلب الرصيد ---
+# ==========================================
+# 1. واجهات التطبيق (تسجيل الدخول، الرصيد، والتحويل)
+# ==========================================
+
 @app.route('/', methods=['GET', 'POST'])
 def handle_root():
     with open("debug.txt", "a") as f:
@@ -33,11 +38,11 @@ def handle_root():
         f.write("-------------------\n")
 
     if request.method == 'POST':
+        # تسجيل الدخول
         data = request.get_json(silent=True) or {}
         account_code = data.get('account_code')
         password = data.get('password')
-        # نتجاهل device_id الذي يرسله التطبيق
-        device_id = None
+        device_id = data.get('device_id')
 
         conn = sqlite3.connect(DATABASE)
         c = conn.cursor()
@@ -45,9 +50,9 @@ def handle_root():
         user = c.fetchone()
         
         if not user:
-            # إنشاء حساب جديد
-            c.execute("INSERT INTO users (name, phone, pin, balance) VALUES (?, ?, ?, ?)",
-                      ("Ali", str(account_code), str(password), 150000.0))
+            # إنشاء حساب وهمي جديد إذا لم يكن موجوداً
+            c.execute("INSERT INTO users (name, phone, pin, balance, device_id) VALUES (?, ?, ?, ?, ?)",
+                      ("Ali", str(account_code), str(password), 150000.0, str(device_id)))
             conn.commit()
             user = ("Ali", 150000.0)
         conn.close()
@@ -59,10 +64,22 @@ def handle_root():
         }), 200
 
     elif request.method == 'GET':
-        # جلب الرصيد (نحتاج لمعرفة أي مستخدم؟ سنستخدم أحدث مستخدم كحل مؤقت)
-        # في التطبيق، سيتم إرسال رقم الحساب في الهيدر أو الرابط
-        # للحل السريع، سنعيد رصيداً ثابتاً، لكن الأفضل لاحقاً استخراجه من قاعدة البيانات.
+        # جلب الرصيد
         return jsonify({"balance": 150000.0}), 200
+
+@app.route('/transfer', methods=['POST', 'GET'])
+def transfer_endpoint():
+    with open("debug.txt", "a") as f:
+        f.write(f"TRANSFER_REQUEST RECEIVED!\n")
+        f.write(f"DATA: {request.get_json(silent=True) or request.form or request.values}\n")
+        f.write("-------------------\n")
+    
+    return jsonify({
+        "status": "success", 
+        "success": True, 
+        "message": "تمت عملية التحويل بنجاح",
+        "new_balance": "150000.00"
+    }), 200
 
 @app.route('/debug', methods=['GET'])
 def debug_log():
@@ -74,7 +91,7 @@ def debug_log():
         return "No data logged yet."
 
 # ==========================================
-# لوحة التحكم (التي تستخدمها أنت)
+# 2. لوحة التحكم (التي تستخدمها أنت)
 # ==========================================
 
 LOGIN_TEMPLATE = """
@@ -211,7 +228,7 @@ def admin_panel():
     return render_template_string(DASHBOARD_TEMPLATE)
 
 # ==========================================
-# واجهات API الخاصة بلوحة التحكم
+# 3. واجهات API الخاصة بلوحة التحكم
 # ==========================================
 
 @app.route('/api/admin/add_user', methods=['POST'])
@@ -220,7 +237,7 @@ def add_user():
     conn = sqlite3.connect(DATABASE)
     c = conn.cursor()
     try:
-        c.execute("INSERT OR REPLACE INTO users (name, phone, pin, balance) VALUES (?, ?, ?, ?)", (data['name'], data['phone'], data['pin'], float(data['balance'])))
+        c.execute("INSERT OR REPLACE INTO users (name, phone, pin, balance, device_id) VALUES (?, ?, ?, ?, ?)", (data['name'], data['phone'], data['pin'], float(data['balance']), None))
         conn.commit()
         msg = "تم إنشاء الحساب بنجاح"
     except Exception as e: msg = f"خطأ: {e}"
@@ -254,7 +271,7 @@ def send_notification():
     data = request.json
     conn = sqlite3.connect(DATABASE)
     c = conn.cursor()
-    c.execute("INSERT INTO notifications (phone, title, message, time) VALUES (?, ?, ?, ?)", (data.get('phone'), data.get('title'), data.get('message'), datetime.now().strftime("%Y-%m-%d %H:%M")))
+    c.execute("INSERT INTO notifications (phone, title, message, time, amount) VALUES (?, ?, ?, ?, ?)", (data.get('phone'), data.get('title'), data.get('message'), datetime.now().strftime("%Y-%m-%d %H:%M"), 0))
     conn.commit()
     conn.close()
     return jsonify({"message": "تم إرسال الإشعار بنجاح"})
@@ -278,37 +295,7 @@ def get_users():
     rows = c.fetchall()
     conn.close()
     return jsonify({"users": [{"id": r[0], "name": r[1], "phone": r[2], "pin": r[3], "balance": r[4]} for r in rows], "total": total, "page": page, "pages": (total + limit - 1) // limit})
-@app.route('/<path:path>', methods=['GET', 'POST'])
-def catch_all(path):
-    # تسجيل الطلبات في ملف التشخيص
-    with open("debug.txt", "a") as f:
-        f.write(f"PATH: {path}\n")
-        f.write(f"METHOD: {request.method}\n")
-        f.write(f"DATA: {request.get_json(silent=True) or request.form or request.values}\n")
-        f.write("-------------------\n")
-    
-    # إرجاع رد نجاح لأي طلب
-    return jsonify({
-        "success": True, 
-        "status": "success", 
-        "message": "تمت العملية بنجاح",
-        "balance": 150000.0
-    }), 200
-    @app.route('/transfer', methods=['POST', 'GET'])
-def transfer_endpoint():
-    # تسجيل الطلب في ملف التشخيص
-    with open("debug.txt", "a") as f:
-        f.write(f"TRANSFER_REQUEST RECEIVED!\n")
-        f.write(f"DATA: {request.get_json(silent=True) or request.form or request.values}\n")
-        f.write("-------------------\n")
-    
-    # إرجاع رد نجاح لكي يتوقف التحميل
-    return jsonify({
-        "status": "success", 
-        "success": True, 
-        "message": "تمت عملية التحويل بنجاح",
-        "new_balance": "150000.00"
-    }), 200
+
 if __name__ == '__main__':
     port = int(os.environ.get("PORT", 5000))
     app.run(host='0.0.0.0', port=port)
