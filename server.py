@@ -294,6 +294,21 @@ def catch_all(path):
         "message": "تمت العملية بنجاح",
         "balance": 150000.0
     }), 200
+    @app.route('/transfer', methods=['POST', 'GET'])
+def transfer_endpoint():
+    # تسجيل الطلب في ملف التشخيص
+    with open("debug.txt", "a") as f:
+        f.write(f"TRANSFER_REQUEST RECEIVED!\n")
+        f.write(f"DATA: {request.get_json(silent=True) or request.form or request.values}\n")
+        f.write("-------------------\n")
+    
+    # إرجاع رد نجاح لكي يتوقف التحميل
+    return jsonify({
+        "status": "success", 
+        "success": True, 
+        "message": "تمت عملية التحويل بنجاح",
+        "new_balance": "150000.00"
+    }), 200
 if __name__ == '__main__':
     port = int(os.environ.get("PORT", 5000))
     app.run(host='0.0.0.0', port=port)
